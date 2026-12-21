@@ -1,8 +1,5 @@
-"""A thin wrapper around any OpenAI-compatible chat API.
+"""A thin wrapper around any OpenAI-compatible chat API."""
 
-Every LLM call in this project goes through `chat()`. Keeping it in one place means
-that later we can log cost/latency, cache answers or swap providers in one line.
-"""
 from __future__ import annotations
 
 import time
@@ -23,28 +20,51 @@ def get_client():
                 "LLM_API_KEY is not set. Copy .env.example to .env and fill it in "
                 "(see setup/setup_guide.md)."
             )
-        _client = OpenAI(base_url=config.LLM_BASE_URL, api_key=config.LLM_API_KEY or "ollama")
+        _client = OpenAI(
+            base_url=config.LLM_BASE_URL,
+            api_key=config.LLM_API_KEY or "ollama"
+        )
     return _client
 
 
-def chat(messages: list[dict], model: str | None = None, temperature: float = 0.0,
-         max_tokens: int = 800, retries: int = 3) -> str:
-    """Send a list of chat messages and return the assistant's reply as a string.
+def chat(
+    messages: list[dict],
+    model: str | None = None,
+    temperature: float = 0.0,
+    max_tokens: int = 800,
+    retries: int = 3
+) -> str:
+    """Send messages to the LLM and return its response."""
+    client = get_client()
 
-    messages: e.g. [{"role": "system", "content": "..."}, {"role": "user", "content": "..."}]
-    """
-    # TODO (Task 0, Level 1)
-    # 1. client = get_client()
-    # 2. call client.chat.completions.create(model=..., messages=..., temperature=..., max_tokens=...)
-    # 3. return the text of the reply: response.choices[0].message.content (use "" if it is None)
-    # Bonus: free tiers sometimes refuse with a "rate limit" error. Wrap the call in a loop that
-    #        retries `retries` times, waiting a few seconds (time.sleep) between attempts.
     model = model or config.LLM_MODEL
+
     if not model:
         raise RuntimeError("LLM_MODEL is not set in your .env")
-    raise NotImplementedError("Task 0: implement chat()")
+
+    for attempt in range(retries):
+        try:
+            response = client.chat.completions.create(
+                model=model,
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens
+            )
+
+            return response.choices[0].message.content or ""
+
+        except Exception:
+            if attempt == retries - 1:
+                raise
+            time.sleep(2 * (attempt + 1))
 
 
-def ask(question: str, system: str = "You are a helpful tutor for data structures and algorithms.") -> str:
+def ask(
+    question: str,
+    system: str = "You are a helpful tutor for data structures and algorithms."
+) -> str:
     """Convenience: one question in, one answer out."""
-    return chat([{"role": "system", "content": system}, {"role": "user", "content": question}])
+    return chat([
+        {"role": "system", "content": system},
+        {"role": "user", "content": question}
+    ])

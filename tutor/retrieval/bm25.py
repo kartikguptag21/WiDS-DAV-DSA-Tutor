@@ -34,13 +34,17 @@ def tokenize(text: str) -> list[str]:
     """
     # TODO (Task 2, Level 1)
     # Hint: re.findall(r"[a-z0-9]+", text.lower()) gives you the words. Then filter out STOPWORDS.
-    raise NotImplementedError("Task 2 Level 1: tokenize")
+    return [
+        token
+        for token in re.findall(r"[a-z0-9]+", text.lower())
+        if token not in STOPWORDS
+    ]
 
 
 def overlap_score(query_tokens: list[str], doc_tokens: list[str]) -> int:
     """The simplest possible search score: how many DISTINCT query words appear in the doc."""
     # TODO (Task 2, Level 1)   Hint: Python sets.
-    raise NotImplementedError("Task 2 Level 1: overlap_score")
+    return len(set(query_tokens) & set(doc_tokens))
 
 
 # ----------------------------------------------------------------------------
@@ -69,37 +73,84 @@ class BM25:
         self.b = b
 
     def fit(self, docs_tokens: list[list[str]]) -> "BM25":
-        """Precompute everything that does not depend on the query."""
-        # TODO (Task 2, Level 2) Compute and store on self:
-        #   self.N         number of documents
-        #   self.doc_lens  numpy array with the length (in tokens) of every document
-        #   self.avgdl     average document length
-        #   self.tfs       list of Counter objects, one per document (collections.Counter(tokens))
-        #   self.df        dict: token -> number of documents containing it (count each doc once!)
-        #   self.idf       dict: token -> self._idf(df)
-        # then `return self` so you can write BM25().fit(docs).
-        raise NotImplementedError("Task 2 Level 2: BM25.fit")
+        """Precompute document statistics."""
+        self.N = len(docs_tokens)
+
+        self.doc_lens = np.array(
+            [len(doc) for doc in docs_tokens]
+        )
+
+        self.avgdl = (
+            float(np.mean(self.doc_lens)) if self.N > 0 else 0.0
+        )
+
+        self.tfs = [Counter(doc) for doc in docs_tokens]
+
+        self.df = {}
+        for doc in docs_tokens:
+            for token in set(doc):
+                self.df[token] = self.df.get(token, 0) + 1
+
+        self.idf = {
+            token: self._idf(df)
+            for token, df in self.df.items()
+        }
+
+        return self
 
     def _idf(self, df: int) -> float:
-        # TODO (Task 2, Level 2): rule 1, the idf formula from the class docstring. Use math.log.
-        raise NotImplementedError("Task 2 Level 2: BM25._idf")
+        return math.log(
+            1 + (self.N - df + 0.5) / (df + 0.5)
+        )
 
     def score(self, query_tokens: list[str]) -> np.ndarray:
-        """Return an array of length N with the BM25 score of every document."""
-        # TODO (Task 2, Level 2)
-        # scores = np.zeros(self.N)
-        # for every token t in the query (skip tokens with no idf, they appear in no document):
-        #     for every document i: add  idf(t) * tf * (k1 + 1) / (tf + k1 * (1 - b + b * len_i / avgdl))
-        # Start with plain Python loops. Level 3 asks you to make it faster with numpy.
-        raise NotImplementedError("Task 2 Level 2: BM25.score")
+        """Calculate BM25 score for every document."""
+        scores = np.zeros(self.N)
 
-    def top_k(self, query_tokens: list[str], k: int = 5) -> list[tuple[int, float]]:
-        """Indices and scores of the k best documents, best first (ties: lower index first)."""
-        # TODO (Task 2, Level 2)
-        # Hint: scores = self.score(query_tokens); sort the indices by score, highest first;
-        #       for equal scores the smaller index comes first.
-        raise NotImplementedError("Task 2 Level 2: BM25.top_k")
+        if self.avgdl == 0:
+            return scores
 
+        for token in query_tokens:
+            if token not in self.idf:
+                continue
+
+            idf = self.idf[token]
+
+            for i in range(self.N):
+                tf = self.tfs[i].get(token, 0)
+
+                if tf == 0:
+                    continue
+
+                length_factor = (
+                    1 - self.b
+                    + self.b * self.doc_lens[i] / self.avgdl
+                )
+
+                tf_part = (
+                    tf * (self.k1 + 1)
+                    / (tf + self.k1 * length_factor)
+                )
+
+                scores[i] += idf * tf_part
+
+        return scores
+
+    def top_k(
+        self, query_tokens: list[str], k: int = 5
+    ) -> list[tuple[int, float]]:
+        """Return the k highest-scoring documents."""
+        scores = self.score(query_tokens)
+
+        indices = sorted(
+            range(self.N),
+            key=lambda i: (-scores[i], i)
+        )
+
+        return [
+            (i, float(scores[i]))
+            for i in indices[:max(0, k)]
+        ]
 
 # ----------------------------------------------------------------------------
 # Wrapper used by the rest of the project (given)
